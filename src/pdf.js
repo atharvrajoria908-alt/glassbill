@@ -2,7 +2,7 @@ import { jsPDF } from "jspdf";
 import * as AT from "jspdf-autotable";
 import { LOGO, LOGO_RATIO } from "./logo.js";
 import { INTER_REG, INTER_BOLD } from "./fonts.js";
-import { ORDER, KIND_LABEL, amountOf, glassGroups, sumOf, n, money, inr, amountInWords, fmtDate, simpleAmount, simpleTotal } from "./calc.js";
+import { ORDER, KIND_LABEL, amountOf, glassGroups, sumOf, n, money, inr, amountInWords, fmtDate, simpleAmount, simpleTotal, matQty, sbAmount, sbTotal } from "./calc.js";
 
 const autoTable = AT.autoTable || (typeof AT.default === "function" ? AT.default : AT.default && AT.default.default);
 
@@ -26,9 +26,10 @@ const BANK = [
   ["Branch", "Chuna Bhatti, Bhopal (M.P.)"],
 ];
 
-export function buildPDF({ mode, site, ref, date, items, simple = [], notes }) {
+export function buildPDF({ mode, site, ref, date, items, simple = [], sbill = [], notes }) {
   const isSimple = mode === "simple";
-  const isQuote = mode !== "bill";
+  const isSBill = mode === "sbill";
+  const isQuote = mode !== "bill" && !isSBill;
   const title = isQuote ? "QUOTATION" : "BILL";
   const doc = new jsPDF("p", "mm", "a4");
   doc.addFileToVFS("Inter-Regular.ttf", INTER_REG);
@@ -111,7 +112,23 @@ export function buildPDF({ mode, site, ref, date, items, simple = [], notes }) {
       ])
     );
 
-  if (!isSimple) ORDER.forEach((kind) => {
+  if (isSBill)
+    sbill.forEach((r, i) => {
+      const mat = r.type === "mat";
+      const amt = sbAmount(r);
+      const rate = n(r.rate);
+      const qty = String(r.qty ?? "").trim() || (rate ? String(matQty(r.qty)) : "");
+      body.push([
+        c(i + 1),
+        (r.desc || "").trim() || (mat ? "Hardware / Material" : "-"),
+        mat && qty ? c(qty) : dash,
+        !mat && n(r.sqft) ? c(n(r.sqft).toFixed(2)) : dash,
+        rate ? c(`₹${rate.toFixed(2)}`) : dash,
+        amt > 0 ? c(inr(amt), "right") : { content: "-", styles: { halign: "right", textColor: MUTED } },
+      ]);
+    });
+
+  if (!isSimple && !isSBill) ORDER.forEach((kind) => {
     const list = items.filter((i) => i.kind === kind && amountOf(i) > 0);
     if (!list.length) return;
     secRow(KIND_LABEL[kind]);
@@ -149,7 +166,7 @@ export function buildPDF({ mode, site, ref, date, items, simple = [], notes }) {
     }
   });
 
-  const total = isSimple ? simpleTotal(simple) : sumOf(items);
+  const total = isSBill ? sbTotal(sbill) : isSimple ? simpleTotal(simple) : sumOf(items);
   const lastCol = isSimple ? 4 : 5;
 
   autoTable(doc, {

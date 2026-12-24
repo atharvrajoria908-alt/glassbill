@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { LOGO } from "./logo.js";
-import { ORDER, KIND_LABEL, amountOf, glassGroups, sumOf, n, inr, simpleAmount, simpleTotal } from "./calc.js";
+import { ORDER, KIND_LABEL, amountOf, glassGroups, sumOf, n, inr, simpleAmount, simpleTotal, sbAmount, sbTotal } from "./calc.js";
 
 let _id = Date.now();
 const uid = () => ++_id;
@@ -194,6 +194,92 @@ function SimpleEditor({ rows, setRows }) {
   );
 }
 
+/* ───────────── Simple Bill (Simple Quotation jaisa + beech me Hardware / Material) ───────────── */
+const emptyWork = () => ({ id: uid(), type: "work", desc: "", sqft: "", rate: "" });
+const emptyMat = () => ({ id: uid(), type: "mat", desc: "", qty: "", rate: "" });
+
+function SimpleBillEditor({ rows, setRows }) {
+  const upd = (id, k, v) => setRows((p) => p.map((r) => (r.id === id ? { ...r, [k]: v } : r)));
+  const rm = (id) => setRows((p) => (p.length > 1 ? p.filter((r) => r.id !== id) : [emptyWork()]));
+  const focus = (r) => setTimeout(() => document.getElementById("sb-" + r.id)?.focus(), 30);
+  const addEnd = (r) => {
+    setRows((p) => [...p, r]);
+    focus(r);
+  };
+  // is row ke theek neeche material jodo (pehle se lage materials ke baad)
+  const addMatUnder = (id) => {
+    const r = emptyMat();
+    setRows((p) => {
+      let at = p.findIndex((x) => x.id === id) + 1;
+      while (at < p.length && p[at].type === "mat") at++;
+      return [...p.slice(0, at), r, ...p.slice(at)];
+    });
+    focus(r);
+  };
+  const num = (r, k, ph) => (
+    <input className="cell s-num" type="number" step="0.01" inputMode="decimal" placeholder={ph} value={r[k]} onChange={(e) => upd(r.id, k, e.target.value)} />
+  );
+  return (
+    <div className="card tbl">
+      <div className="tbl-h">
+        <h2>Simple Bill</h2>
+        <span className="hint">Kaam: Sqft × Rate — Material: Qty × Rate (rate khaali bhi chhod sakte ho)</span>
+      </div>
+      <div className="sec">
+        <div className="thead s-grid">
+          <div>#</div>
+          <div>Description</div>
+          <div style={{ textAlign: "center" }}>Sqft / Qty</div>
+          <div style={{ textAlign: "center" }}>Rate</div>
+          <div style={{ textAlign: "right" }}>Amount</div>
+          <div />
+        </div>
+        {rows.map((r, i) =>
+          r.type === "mat" ? (
+            <div className="trow s-grid s-mat" key={r.id}>
+              <div className="sno">{i + 1}</div>
+              <input
+                id={"sb-" + r.id}
+                className="cell s-line"
+                placeholder="Hardware / Material  (e.g. Patch Fitting, Door Handle)"
+                value={r.desc}
+                onChange={(e) => upd(r.id, "desc", e.target.value)}
+              />
+              <input className="cell s-num" type="text" placeholder="Qty" value={r.qty} onChange={(e) => upd(r.id, "qty", e.target.value)} />
+              {num(r, "rate", "Rate / pc")}
+              <div className="amt">{sbAmount(r) > 0 ? `₹${inr(sbAmount(r))}` : "—"}</div>
+              <button className="x" onClick={() => rm(r.id)} title="Delete">×</button>
+            </div>
+          ) : (
+            <div className="trow s-grid" key={r.id}>
+              <div className="sno">{i + 1}</div>
+              <div>
+                <textarea
+                  id={"sb-" + r.id}
+                  className="cell s-desc"
+                  rows={3}
+                  placeholder="e.g. 12mm Toughened Glass Partition including Fitting"
+                  value={r.desc}
+                  onChange={(e) => upd(r.id, "desc", e.target.value)}
+                />
+                <button className="s-under" onClick={() => addMatUnder(r.id)}>+ Iske neeche material</button>
+              </div>
+              {num(r, "sqft", "Sqft")}
+              {num(r, "rate", "Rate / sqft")}
+              <div className="amt">₹{inr(sbAmount(r))}</div>
+              <button className="x" onClick={() => rm(r.id)} title="Delete">×</button>
+            </div>
+          )
+        )}
+      </div>
+      <div className="s-btns">
+        <button className="s-add" onClick={() => addEnd(emptyWork())}>+ Add Row</button>
+        <button className="s-add" onClick={() => addEnd(emptyMat())}>+ Add Material / Hardware</button>
+      </div>
+    </div>
+  );
+}
+
 /* ───────────── Table pieces ───────────── */
 function Cell({ item, k, type = "text", ph, onChange, align }) {
   return (
@@ -256,26 +342,41 @@ export default function App() {
   const [ref, setRef] = useState(saved?.ref || "");
   const [date, setDate] = useState(saved?.date || today());
   const [notesBy, setNotesBy] = useState(
-    typeof saved?.notes === "object" && saved.notes ? { simple: "", ...saved.notes } : { quotation: "", simple: "", bill: "" }
+    typeof saved?.notes === "object" && saved.notes ? { simple: "", sbill: "", ...saved.notes } : { quotation: "", simple: "", bill: "", sbill: "" }
   );
   const [items, setItems] = useState(saved?.items || []);
   const [simple, setSimple] = useState(
     Array.isArray(saved?.simple) && saved.simple.length ? saved.simple : [emptySimple()]
   );
+  const [sbill, setSbill] = useState(
+    Array.isArray(saved?.sbill) && saved.sbill.length ? saved.sbill : [emptyWork()]
+  );
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORE, JSON.stringify({ mode, site, ref, date, notes: notesBy, items, simple }));
+      localStorage.setItem(STORE, JSON.stringify({ mode, site, ref, date, notes: notesBy, items, simple, sbill }));
     } catch (e) {}
-  }, [mode, site, ref, date, notesBy, items, simple]);
+  }, [mode, site, ref, date, notesBy, items, simple, sbill]);
 
   const add = (it) => setItems((p) => [...p, it]);
   const upd = (nit) => setItems((p) => p.map((i) => (i.id === nit.id ? nit : i)));
   const rm = (id) => setItems((p) => p.filter((i) => i.id !== id));
   const isSimple = mode === "simple";
+  const isSBill = mode === "sbill";
+  const sbillFilled = sbill.filter((r) => String(r.desc).trim() || sbAmount(r) > 0);
   const simpleFilled = simple.filter((r) => simpleAmount(r) > 0);
   const clearAll = () => {
+    if (isSBill) {
+      if (window.confirm("Simple Bill ki saari rows hata dein? (Site/Reference bhi clear hoga)")) {
+        setSbill([emptyWork()]);
+        setSite("");
+        setRef("");
+        setNotesBy((p) => ({ ...p, sbill: "" }));
+        setDate(today());
+      }
+      return;
+    }
     if (isSimple) {
       if (window.confirm("Simple Quotation ki saari rows hata dein? (Site/Reference bhi clear hoga)")) {
         setSimple([emptySimple()]);
@@ -300,16 +401,16 @@ export default function App() {
     setItems((p) => p.map((i) => (ids.has(i.id) ? { ...i, ...patch } : i)));
   };
 
-  const total = isSimple ? simpleTotal(simple) : sumOf(items);
-  const isQ = mode !== "bill";
-  const count = isSimple ? simpleFilled.length : items.length;
+  const total = isSBill ? sbTotal(sbill) : isSimple ? simpleTotal(simple) : sumOf(items);
+  const isQ = mode !== "bill" && !isSBill;
+  const count = isSBill ? sbillFilled.length : isSimple ? simpleFilled.length : items.length;
   let sno = 0;
 
   const download = async () => {
     setBusy(true);
     try {
       const { buildPDF } = await import("./pdf.js");
-      const { doc, fname } = buildPDF({ mode, site, ref, date, items, simple: simpleFilled, notes: notesBy[mode] });
+      const { doc, fname } = buildPDF({ mode, site, ref, date, items, simple: simpleFilled, sbill: sbillFilled, notes: notesBy[mode] });
       doc.save(fname);
     } catch (e) {
       console.error(e);
@@ -382,7 +483,8 @@ export default function App() {
           <div className="seg">
             <button className={mode === "quotation" ? "on" : ""} onClick={() => setMode("quotation")}>Quotation</button>
             <button className={isSimple ? "on" : ""} onClick={() => setMode("simple")}>Simple Quote</button>
-            <button className={!isQ ? "on" : ""} onClick={() => setMode("bill")}>Bill</button>
+            <button className={mode === "bill" ? "on" : ""} onClick={() => setMode("bill")}>Bill</button>
+            <button className={isSBill ? "on" : ""} onClick={() => setMode("sbill")}>Simple Bill</button>
           </div>
         </div>
 
@@ -392,7 +494,9 @@ export default function App() {
           <div className="fld"><label>Date</label><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
         </div>
 
-        {isSimple ? (
+        {isSBill ? (
+          <SimpleBillEditor rows={sbill} setRows={setSbill} />
+        ) : isSimple ? (
           <SimpleEditor rows={simple} setRows={setSimple} />
         ) : (
         <>
@@ -428,7 +532,7 @@ export default function App() {
         </div>
 
         <div className="actions">
-          <button className="pdf-btn" onClick={download} disabled={busy || count === 0}>
+          <button className="pdf-btn" onClick={download} disabled={busy || count === 0 || (isSBill && !(total > 0))}>
             {busy ? "Ban raha hai..." : `Download ${isQ ? "Quotation" : "Bill"} PDF`}
           </button>
           <button className="clr-btn" onClick={clearAll}>Clear All</button>

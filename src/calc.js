@@ -75,3 +75,12 @@ export const fmtDate = (iso) => {
 // Simple Quotation: har row = Sqft × Rate
 export const simpleAmount = (r) => n(r.sqft) * n(r.rate);
 export const simpleTotal = (rows) => rows.reduce((s, r) => s + simpleAmount(r), 0);
+
+// Simple Bill: "work" row = Sqft × Rate, "mat" row (hardware / material) = Qty × Rate (rate optional)
+// Qty me "10", "10 pcs", "2 set" kuch bhi likh sakte ho. Qty khaali ho to 1 maani jati hai.
+export const matQty = (q) => {
+  const v = parseFloat(String(q ?? "").replace(/,/g, ""));
+  return Number.isNaN(v) ? 1 : v;
+};
+export const sbAmount = (r) => (r.type === "mat" ? matQty(r.qty) * n(r.rate) : simpleAmount(r));
+export const sbTotal = (rows) => rows.reduce((s, r) => s + sbAmount(r), 0);
